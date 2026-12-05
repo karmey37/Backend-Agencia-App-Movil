@@ -1,6 +1,6 @@
 # Backend Agencia App Móvil
 
-Microservicio REST en **Spring Boot** para la app móvil *Agencia Oportunidades* (DSY1105 – Desarrollo de Aplicaciones Móviles, Duoc UC). Expone un CRUD de **organizaciones** (empresas, municipalidades e instituciones) que la app consume con Retrofit desde su pantalla *Directorio en servidor*.
+Microservicio REST en **Spring Boot** para la app móvil *Agencia Oportunidades* (DSY1105 – Desarrollo de Aplicaciones Móviles, Duoc UC). Expone tres recursos que la app consume con Retrofit: **organizaciones** (pantalla *Directorio en servidor*), **eventos** (pantalla *Eventos en servidor*) y **usuarios** (login y registro de cuentas).
 
 - App móvil: https://github.com/karmey37/Empresa-Agencia-app-Moviles
 - Este repositorio: https://github.com/karmey37/Backend-Agencia-App-Movil
@@ -30,14 +30,15 @@ Microservicio REST en **Spring Boot** para la app móvil *Agencia Oportunidades*
 ```
 cl.duoc.agencia
 ├── AgenciaApiApplication   Punto de entrada
-├── model/        Organizacion (entidad JPA)
-├── repository/   OrganizacionRepository (Spring Data JPA)
-├── service/      OrganizacionService (lógica del CRUD)
-├── controller/   OrganizacionController (endpoints REST)
+├── model/        Organizacion, Evento, Usuario (entidades JPA)
+├── dto/          LoginRequest (cuerpo del login)
+├── repository/   OrganizacionRepository, EventoRepository, UsuarioRepository (Spring Data JPA)
+├── service/      OrganizacionService, EventoService, UsuarioService (lógica de negocio)
+├── controller/   OrganizacionController, EventoController, UsuarioController (endpoints REST)
 └── config/       DataInitializer (carga de datos de ejemplo)
 ```
 
-Flujo: `Controller → Service → Repository → MySQL`.
+Cada recurso tiene sus tres capas. Flujo: `Controller → Service → Repository → MySQL`.
 
 ## Modelo de datos
 
@@ -56,6 +57,35 @@ Tabla `organizaciones`:
 
 El campo `tipo` usa los mismos valores del enum `TipoOrganizacion` de la app (`EMPRESA`, `MUNICIPALIDAD`, `CENTRO_COMERCIAL`, etc.).
 
+Tabla `eventos` (cada evento pertenece a una organización; si se borra la organización se borran sus eventos):
+
+| Campo (JSON) | Columna | Tipo | Restricciones |
+|---|---|---|---|
+| `id` | `id_evento` | Long | Clave primaria, autoincremental |
+| `nombre` | `nombre` | String | Obligatorio, máx. 100 |
+| `tipo` | `tipo` | String | Obligatorio, valores del enum `TipoEvento` de la app |
+| `fechaInicio` | `fecha_inicio` | Date (`aaaa-mm-dd`) | Obligatorio |
+| `fechaTermino` | `fecha_termino` | Date (`aaaa-mm-dd`) | Obligatorio |
+| `comuna` | `comuna` | String | Obligatorio, máx. 60 |
+| `ubicacion` | `ubicacion` | String | Opcional, máx. 150 |
+| `asistentesEstimados` | `asistentes_estimados` | Integer | Opcional |
+| `descripcion` | `descripcion` | String | Opcional, máx. 500 |
+| `organizacion` | `id_organizacion` | FK → `organizaciones` | Obligatorio |
+
+Tabla `usuarios`:
+
+| Campo (JSON) | Columna | Tipo | Restricciones |
+|---|---|---|---|
+| `id` | `id_usuario` | Long | Clave primaria, autoincremental |
+| `nombre` | `nombre` | String | Obligatorio, máx. 100 |
+| `correo` | `correo` | String | Obligatorio, único |
+| `password` | `password` | String | Obligatorio. Se recibe pero **nunca se devuelve** en el JSON |
+| `perfil` | `perfil` | String | `EJECUTIVO` (por defecto), `SUPERVISOR`, `GERENTE` o `COORDINADOR` |
+| `zona` | `zona` | String | Opcional |
+| `ultimoAcceso` | `ultimo_acceso` | DateTime | Se actualiza en cada login |
+| — | `codigo_recuperacion` | String (6) | Código de recuperación vigente. **Nunca se devuelve** en el JSON |
+| — | `codigo_expira` | DateTime | Vencimiento del código (10 minutos). **Nunca se devuelve** |
+
 ## Endpoints
 
 URL base: `http://localhost:8080`
@@ -68,7 +98,21 @@ URL base: `http://localhost:8080`
 | PUT | `/organizaciones/{id}` | Actualiza una organización existente | 200 / 404 |
 | DELETE | `/organizaciones/{id}` | Elimina una organización | 204 / 404 |
 
-Cuerpo JSON de ejemplo (POST y PUT):
+| GET | `/eventos` | Lista todos los eventos (con su organización) | 200 |
+| GET | `/eventos/{id}` | Busca un evento por id | 200 / 404 |
+| POST | `/eventos` | Crea un evento | 201 / 400 (organización inexistente) |
+| PUT | `/eventos/{id}` | Actualiza un evento | 200 / 404 / 400 |
+| DELETE | `/eventos/{id}` | Elimina un evento | 204 / 404 |
+| GET | `/usuarios` | Lista los usuarios | 200 |
+| GET | `/usuarios/{id}` | Busca un usuario por id | 200 / 404 |
+| POST | `/usuarios` | Registra un usuario con uno de los 4 perfiles | 201 / 409 (correo ya registrado) / 400 (perfil inválido) |
+| POST | `/usuarios/login` | Inicia sesión y guarda `ultimo_acceso` | 200 / 401 |
+| POST | `/usuarios/recuperar` | Genera un código de 6 dígitos (vence en 10 min) | 200 / 404 |
+| POST | `/usuarios/restablecer` | Cambia la contraseña si el código es correcto y está vigente | 200 / 400 |
+| PUT | `/usuarios/{id}` | Actualiza un usuario (sin `password` se mantiene la actual) | 200 / 404 |
+| DELETE | `/usuarios/{id}` | Elimina un usuario | 204 / 404 |
+
+Cuerpo JSON de ejemplo para organizaciones (POST y PUT):
 
 ```json
 {
@@ -82,9 +126,55 @@ Cuerpo JSON de ejemplo (POST y PUT):
 }
 ```
 
+Evento (POST y PUT); de la organización basta el `id`:
+
+```json
+{
+  "nombre": "Feria Laboral de Verano",
+  "tipo": "FERIA_EMPRESARIAL",
+  "fechaInicio": "2026-12-15",
+  "fechaTermino": "2026-12-16",
+  "comuna": "Santiago",
+  "ubicacion": "Parque O'Higgins",
+  "asistentesEstimados": 500,
+  "descripcion": "",
+  "organizacion": { "id": 1 }
+}
+```
+
+Registro de usuario (POST `/usuarios`) y login (POST `/usuarios/login`):
+
+```json
+{ "nombre": "Juan Pérez", "correo": "juan@agencia.cl", "password": "Clave123" }
+{ "correo": "juan@agencia.cl", "password": "Clave123" }
+```
+
+Recuperación de contraseña (POST `/usuarios/recuperar` y luego POST `/usuarios/restablecer`):
+
+```json
+{ "correo": "juan@agencia.cl" }
+{ "correo": "juan@agencia.cl", "codigo": "123456", "nuevaPassword": "Nueva123" }
+```
+
+Como el proyecto no tiene servidor de correo, `/usuarios/recuperar` devuelve el código en la respuesta (`{"mensaje": "...", "codigo": "123456"}`) y la app lo muestra simulando el correo. El código se usa una sola vez.
+
 ## Datos de ejemplo
 
-Al iniciar con la tabla vacía, `DataInitializer` carga 3 organizaciones ficticias: Retail Andino S.A. (EMPRESA), Municipalidad de Puente Alto (MUNICIPALIDAD) y Centro Comercial Plaza Sur (CENTRO_COMERCIAL).
+Al iniciar, `DataInitializer` carga (solo si la tabla está vacía):
+
+- 3 organizaciones ficticias: Retail Andino S.A. (EMPRESA), Municipalidad de Puente Alto (MUNICIPALIDAD) y Centro Comercial Plaza Sur (CENTRO_COMERCIAL).
+- Las cuentas de prueba de la app, una por rol: `ejecutivo1@agencia.cl`, `ejecutivo2@agencia.cl` y `ejecutivo3@agencia.cl` (clave `Ejec1234`), `supervisor@agencia.cl` (`Super1234`), `gerente@agencia.cl` (`Geren1234`) y `coordinador@agencia.cl` (`Coord1234`). Se revisan cuenta por cuenta, así una base existente recibe las que le falten.
+
+## Cómo comprobar que los cambios llegan a MySQL
+
+Con la API corriendo, en phpMyAdmin (XAMPP) o en la consola de MySQL:
+
+```sql
+USE bd_agencia;
+SELECT id_usuario, nombre, correo, perfil, ultimo_acceso, codigo_recuperacion FROM usuarios;  -- registro, login y recuperación
+SELECT * FROM eventos;                                                   -- eventos creados desde la app
+SELECT * FROM organizaciones;                                            -- directorio en servidor
+```
 
 ## Cómo ejecutar
 
@@ -123,13 +213,15 @@ La app usa Retrofit con la URL base `http://10.0.2.2:8080/`. En el emulador de A
 
 ## Pruebas y cobertura
 
-18 pruebas unitarias con JUnit (Jupiter) y Mockito, sin necesidad de base de datos:
+Pruebas unitarias con JUnit (Jupiter) y Mockito, sin necesidad de base de datos:
 
 | Clase de prueba | Qué comprueba |
 |---|---|
 | `OrganizacionControllerTest` | Códigos HTTP (200, 201, 204 y 404) de cada endpoint |
 | `OrganizacionServiceTest` | Lógica de registrar, actualizar, buscar y borrar |
-| `DataInitializerTest` | Carga de datos de ejemplo solo cuando la tabla está vacía |
+| `EventoControllerTest` / `UsuarioControllerTest` | Códigos HTTP de eventos y usuarios (incluye 401 y 409) |
+| `EventoServiceTest` / `UsuarioServiceTest` | Registro, login, actualización, borrado y validación de la organización |
+| `DataInitializerTest` | Carga de datos de ejemplo solo cuando las tablas están vacías |
 
 ```
 .\mvnw.cmd verify
