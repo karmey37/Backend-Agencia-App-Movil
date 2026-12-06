@@ -31,7 +31,7 @@ Microservicio REST en **Spring Boot** para la app móvil *Agencia Oportunidades*
 cl.duoc.agencia
 ├── AgenciaApiApplication   Punto de entrada
 ├── model/        Organizacion, Evento, Usuario (entidades JPA)
-├── dto/          LoginRequest (cuerpo del login)
+├── dto/          LoginRequest, RecuperarRequest, RestablecerRequest, RecuperacionResponse, MensajeResponse
 ├── repository/   OrganizacionRepository, EventoRepository, UsuarioRepository (Spring Data JPA)
 ├── service/      OrganizacionService, EventoService, UsuarioService (lógica de negocio)
 ├── controller/   OrganizacionController, EventoController, UsuarioController (endpoints REST)
@@ -97,7 +97,6 @@ URL base: `http://localhost:8080`
 | POST | `/organizaciones` | Crea una organización (el id lo genera la base de datos) | 201 |
 | PUT | `/organizaciones/{id}` | Actualiza una organización existente | 200 / 404 |
 | DELETE | `/organizaciones/{id}` | Elimina una organización | 204 / 404 |
-
 | GET | `/eventos` | Lista todos los eventos (con su organización) | 200 |
 | GET | `/eventos/{id}` | Busca un evento por id | 200 / 404 |
 | POST | `/eventos` | Crea un evento | 201 / 400 (organización inexistente) |
@@ -213,13 +212,13 @@ La app usa Retrofit con la URL base `http://10.0.2.2:8080/`. En el emulador de A
 
 ## Pruebas y cobertura
 
-Pruebas unitarias con JUnit (Jupiter) y Mockito, sin necesidad de base de datos:
+Más de 60 pruebas unitarias con JUnit (Jupiter) y Mockito, sin necesidad de base de datos:
 
 | Clase de prueba | Qué comprueba |
 |---|---|
 | `OrganizacionControllerTest` | Códigos HTTP (200, 201, 204 y 404) de cada endpoint |
 | `OrganizacionServiceTest` | Lógica de registrar, actualizar, buscar y borrar |
-| `EventoControllerTest` / `UsuarioControllerTest` | Códigos HTTP de eventos y usuarios (incluye 401 y 409) |
+| `EventoControllerTest` / `UsuarioControllerTest` | Códigos HTTP de eventos y usuarios (incluye 401, 409 y la recuperación de contraseña) |
 | `EventoServiceTest` / `UsuarioServiceTest` | Registro, login, actualización, borrado y validación de la organización |
 | `DataInitializerTest` | Carga de datos de ejemplo solo cuando las tablas están vacías |
 
@@ -231,5 +230,6 @@ Ejecuta las pruebas y verifica con JaCoCo que la cobertura sea de al menos el **
 
 ## Limitaciones conocidas
 
-- El servicio **no valida** los campos en el backend: un POST sin campos obligatorios produce un error 500 de la base de datos. En la app la validación se hace en el formulario. Mejora pendiente para el EFT: Bean Validation (`@Valid`) para responder 400.
-- Sin autenticación: la API es de uso académico.
+- El servicio **no usa Bean Validation**: un POST sin campos obligatorios produce un error 500 de la base de datos. La validación de los campos se hace en los formularios de la app (lógica separada de la UI).
+- Las contraseñas se guardan y comparan **en texto plano** y la API no usa tokens ni autenticación: es de uso estrictamente académico y no apta para producción.
+- El registro permite elegir cualquiera de los 4 perfiles, porque la app lo usa para demostrar los roles.
